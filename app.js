@@ -2273,7 +2273,10 @@ async function writeToSlot(item, slot) {
   if (!window.confirm(`Write "${shortName(item)}" into patch ${slot} on the Bass Station?\n\nThis replaces "${slotName(slot)}" there, and only a backup can bring it back.`)) return;
   sounds.busy = { cancelled: false };
   let stored = null;
+  let before = null;
   try {
+    // What the patch holds now, to tell afterwards whether the write changed it.
+    before = await selectPatch(slot);
     setStatus(`Writing "${shortName(item)}" into patch ${slot}...`);
     state.output.send(BassSounds.writeTo(patch, slot));
     await pause(PATCH_SETTLE_MS * 4);
@@ -2283,21 +2286,40 @@ async function writeToSlot(item, slot) {
   }
   state.chosenSlot = slot;
   state.writeTarget = slot;
-  if (stored && BassSounds.sameSound(stored, patch)) {
+  const unchanged = stored && before && BassSounds.sameSound(stored, before) && !BassSounds.sameSound(before, patch);
+  if (!unchanged) {
+    // The Bass Station can send a stored patch back a little different from what it was
+    // given, so a patch that changed counts as written, and gets the sound's name.
     state.slotNames = { ...state.slotNames, [slot]: shortName(item) };
-    markLoaded(stored);
+    saveSoon();
+    if (stored) markLoaded(stored);
+    else renderSounds();
     applyArp();
-    setStatus(`Wrote "${shortName(item)}" into patch ${slot}, and read it back: the Bass Station has it there.`);
-    return;
-  }
-  if (!stored) {
-    renderSounds();
-    setStatus(`Sent "${shortName(item)}" to patch ${slot}, but the Bass Station didn't send the patch back, so it can't be checked. Choose patch ${slot} on the left to hear what's there.`, true);
+    const exact = stored && BassSounds.sameSound(stored, patch);
+    if (stored && !exact) {
+      const differ = [];
+      for (let index = 10; index < patch.length; index += 1) if (stored[index] !== patch[index]) differ.push(`${index}: ${patch[index]} -> ${stored[index]}`);
+      console.info(`Patch ${slot} read back differs from "${shortName(item)}" at bytes`, differ.join(", "));
+    }
+    setStatus(exact ? `Wrote "${shortName(item)}" into patch ${slot}, and read it back: the Bass Station has it there.`
+      : stored ? `Wrote "${shortName(item)}" into patch ${slot}. Reading it back gave a patch a little different from the file, as can happen, so check it by ear.`
+        : `Wrote "${shortName(item)}" into patch ${slot}, but the Bass Station didn't send the patch back, so it couldn't be checked. Check it by ear.`);
     return;
   }
   // Not stored: patch N is chosen on the synth now, so the sound is played there to save by hand.
   await loadSound(item, { quiet: true });
   setStatus(`The Bass Station didn't store it: patch ${slot} still has its old sound. "${shortName(item)}" is playing now, so to keep it in patch ${slot}, press SAVE on the Bass Station, choose patch ${slot}, and press SAVE again.`, true);
+}
+
+function renameSlot(slot) {
+  const answer = window.prompt(`Name for patch ${slot}. Leave it empty for "${BassSounds.factoryName(slot)}".`, state.slotNames?.[slot] || "");
+  if (answer === null) return;
+  const names = { ...state.slotNames };
+  if (answer.trim()) names[slot] = answer.trim();
+  else delete names[slot];
+  state.slotNames = names;
+  saveSoon();
+  renderSounds();
 }
 
 const toSlotFilter = LibraryTags.filter();
@@ -2607,13 +2629,18 @@ function renderSounds() {
   const rows = shownSlots.map((slot) => {
     const item = document.createElement("li");
     item.className = "slot-row";
-    const button = actionButton(`${slot}`, "Choose this patch on the Bass Station", () => chooseSlot(slot));
+    const button = actionButton(`${slot}`, "Choose this patch on the Bass Station. Right-click to name it.", () => chooseSlot(slot));
     button.className = "slot-button";
     button.classList.toggle("chosen", slot === state.chosenSlot);
     button.setAttribute("aria-pressed", String(slot === state.chosenSlot));
     const name = document.createElement("span");
     name.textContent = slotName(slot);
     button.append(name);
+    // Right-click names a patch, for sounds saved on the Bass Station itself.
+    button.oncontextmenu = (event) => {
+      event.preventDefault();
+      renameSlot(slot);
+    };
     // A sound dragged from the library onto a patch is written into it.
     button.ondragover = (event) => {
       if (!event.dataTransfer.types.includes("text/bass-station-sound")) return;
