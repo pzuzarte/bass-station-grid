@@ -1480,8 +1480,11 @@ const BACKUPS = "Backups";
 const PATCH_WAIT_MS = 1500;
 const PATCH_SETTLE_MS = 150; // The Bass Station needs a moment after a program change.
 const sounds = { backups: [], search: "", waiting: [], busy: null };
+// Sounds can be sorted into folders inside it. Patterns and Backups hold other things.
 const library = SoundFolder.create({
   db: "bass-station-grid-library",
+  deep: true,
+  skip: ["Patterns", BACKUPS],
   check: (bytes) => {
     if (BassSounds.split(bytes).length !== 1) throw new Error("It isn't one Bass Station patch.");
   },
@@ -1549,7 +1552,7 @@ async function removeDuplicates() {
       continue;
     }
     const own = BassSounds.patchName(item.bytes);
-    if (own && item.name === own && kept[index].name !== own) {
+    if (own && baseOf(item.name) === own && baseOf(kept[index].name) !== own) {
       extra.push(kept[index]);
       kept[index] = item;
     } else {
@@ -1814,12 +1817,149 @@ async function loadLibraryPattern(item, options) {
   loadSavedPattern({ ...item, fileKey }, options);
 }
 
-// Shows the saved patterns, on the Library tab.
+/* ---------- Library window and favourites ---------- */
+
+/* The library opens in its own window, Browse library, with its folders on the left, as in
+   TD-3 Grid. Favourites, starred there, stay in the panel beside the grid. browser.dir is
+   the folder shown: null for every sound, "" for the top of the library folder. */
+const { baseOf, dirOf } = SoundFolder;
+const browser = { dir: null, section: "sounds" };
+const shortName = (item) => baseOf(item.name);
+const soundsState = () => sounds;
+const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+
+function openBrowser(section = "sounds") {
+  browser.section = section;
+  renderSounds();
+  if (!$("browser").open) $("browser").showModal();
+}
+
+function treeButton(label, count, depth, current, onClick, dropDir) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.style.paddingLeft = `${8 + depth * 14}px`;
+  button.setAttribute("aria-current", String(current));
+  const name = document.createElement("span");
+  name.textContent = label;
+  const number = document.createElement("small");
+  number.textContent = String(count);
+  button.append(name, number);
+  button.onclick = onClick;
+  // Sounds dragged from the list onto a folder move into it.
+  if (dropDir !== undefined) {
+    button.ondragover = (event) => {
+      if (!event.dataTransfer.types.includes("text/bass-station-sound")) return;
+      event.preventDefault();
+      button.classList.add("drop");
+    };
+    button.ondragleave = () => button.classList.remove("drop");
+    button.ondrop = (event) => {
+      button.classList.remove("drop");
+      const item = library.items.find((other) => other.name === event.dataTransfer.getData("text/bass-station-sound"));
+      if (item) moveSound(item, dropDir);
+    };
+  }
+  return button;
+}
+
+function renderTree() {
+  const ready = library.status === "ready";
+  const folders = ready ? library.folders : [];
+  if (browser.dir && !folders.includes(browser.dir)) browser.dir = null;
+  const sounds = browser.section === "sounds";
+  const inDir = (dir) => library.items.filter((item) => dirOf(item.name) === dir).length;
+  const within = (dir) => library.items.filter((item) => dirOf(item.name) === dir || dirOf(item.name).startsWith(`${dir}/`)).length;
+  const show = (dir) => () => {
+    browser.section = "sounds";
+    browser.dir = dir;
+    renderSounds();
+  };
+  $("browser-tree").replaceChildren(
+    treeButton("All sounds", library.items.length, 0, sounds && browser.dir === null, show(null)),
+    ...(ready ? [treeButton(library.folder.name, inDir(""), 0, sounds && browser.dir === "", show(""), "")] : []),
+    ...folders.map((dir) => treeButton(baseOf(dir), within(dir), dir.split("/").length, sounds && browser.dir === dir, show(dir), dir)),
+    treeButton("Patterns", patterns.items.length, 0, browser.section === "patterns", () => {
+      browser.section = "patterns";
+      renderSounds();
+    }),
+    treeButton("Backups", ready ? soundsState().backups.length : 0, 0, browser.section === "backups", () => {
+      browser.section = "backups";
+      renderSounds();
+    }),
+  );
+  $("browser-sounds").hidden = !sounds;
+  $("browser-patterns").hidden = browser.section !== "patterns";
+  $("browser-backups").hidden = browser.section !== "backups";
+  $("browser-new-folder").disabled = !ready;
+  LibraryButton.render($("browser-folder"), $("browser-place"), library.status, library.folder?.name);
+}
+
+async function moveSound(item, dir) {
+  if (!libraryReady() || dirOf(item.name) === dir) return;
+  try {
+    await library.move(item, dir);
+    setStatus(`Moved "${shortName(item)}" to ${dir ? `"${dir}"` : `the top of "${library.folder.name}"`}.`);
+  } catch (error) {
+    setStatus(`Couldn't move it: ${error.message}`, true);
+  }
+  renderSounds();
+}
+
+async function newSoundFolder() {
+  if (!libraryReady()) return;
+  const inside = browser.dir || "";
+  const name = window.prompt(inside ? `New folder inside "${inside}"` : `New folder in "${library.folder.name}"`);
+  if (name === null || !name.trim()) return;
+  try {
+    browser.dir = await library.makeFolder(name, inside);
+    browser.section = "sounds";
+    setStatus(`Made the folder "${browser.dir}".`);
+  } catch (error) {
+    setStatus(`Couldn't make it: ${error.message}`, true);
+  }
+  renderSounds();
+}
+
+function favouriteRow(label, about, title, onClick, star) {
+  const row = document.createElement("li");
+  const load = document.createElement("button");
+  load.type = "button";
+  load.className = "load";
+  load.title = title;
+  load.textContent = label;
+  if (about) {
+    const small = document.createElement("small");
+    small.textContent = about;
+    load.append(small);
+  }
+  load.onclick = onClick;
+  row.append(star, load);
+  return row;
+}
+
+function renderFavourites() {
+  const ready = library.status === "ready";
+  const sounds = ready ? library.items.filter(isFavourite).sort((a, b) => byName(shortName(a), shortName(b))) : [];
+  const saved = ready ? patterns.items.filter(isFavouritePattern).sort((a, b) => byName(a.name, b.name)) : [];
+  $("favourites-place").textContent = ready ? `In "${library.folder.name}".` : "Choose a library folder, in Browse library, to keep sounds and patterns.";
+  $("favourite-sounds").replaceChildren(...sounds.map((item) => favouriteRow(shortName(item), dirOf(item.name),
+    "Send this sound to the Bass Station", () => {
+      useForPattern(shortName(item), item.bytes);
+      loadSound(item);
+    },
+    LibraryTags.star(true, shortName(item), () => toggleFavourite(item)))));
+  $("favourite-patterns").replaceChildren(...saved.map((item) => favouriteRow(item.name, `${plural(item.bars, "bar")}, ${plural(item.notes.length, "note")}`,
+    `Put it into pattern ${state.current + 1}`, () => loadLibraryPattern(item),
+    LibraryTags.star(true, item.name, () => toggleFavourite(item, patternKey(item))))));
+  document.querySelectorAll(".favourites-group").forEach((heading, index) => { heading.hidden = !(index ? saved : sounds).length; });
+  $("favourites-empty").hidden = !ready || sounds.length + saved.length > 0;
+  $("favourites-empty").textContent = "No favourites yet. Open Browse library and click the star beside a sound or pattern to keep it here.";
+}
+
+// Shows the saved patterns, in the library window.
 async function showSavedPatterns() {
   if (!(await ensureLibrary())) return;
-  setView("sounds");
-  renderSounds();
-  $("pattern-search").scrollIntoView({ block: "center" });
+  openBrowser("patterns");
   $("pattern-search").focus();
   setStatus(patterns.items.length
     ? `Click Load on a pattern to put it into pattern ${state.current + 1}.`
@@ -2125,7 +2265,7 @@ async function saveCurrentSound() {
   const name = window.prompt("Name this sound", `Patch ${slot}`)?.trim();
   if (!name) return;
   try {
-    const saved = await library.add(name, patch, { from: `Patch ${slot}, ${today()}` });
+    const saved = await library.add(name, patch, { from: `Patch ${slot}, ${today()}` }, browser.dir || "");
     markLoaded(patch);
     setStatus(`Saved "${saved}.syx" in "${library.folder.name}".`);
   } catch (error) {
@@ -2229,7 +2369,7 @@ async function loadFromMemory(item) {
 
 async function loadSound(item, { quiet = false } = {}) {
   if (await loadFromMemory(item)) {
-    if (!quiet) setStatus(`Chose "${item.name}" from patch ${state.chosenSlot} on the Bass Station, where it's stored.`);
+    if (!quiet) setStatus(`Chose "${shortName(item)}" from patch ${state.chosenSlot} on the Bass Station, where it's stored.`);
     return;
   }
   const frame = $("editor-frame");
@@ -2249,7 +2389,7 @@ async function loadSound(item, { quiet = false } = {}) {
     return;
   }
   const files = new DataTransfer();
-  files.items.add(new File([item.bytes], `${item.name}.syx`, { type: "application/octet-stream" }));
+  files.items.add(new File([item.bytes], `${shortName(item)}.syx`, { type: "application/octet-stream" }));
   field.files = files.files;
   field.dispatchEvent(new Event("change", { bubbles: true }));
   markLoaded(item.bytes);
@@ -2259,7 +2399,7 @@ async function loadSound(item, { quiet = false } = {}) {
   if (state.showLane) renderLane();
   // The sound brings its own arpeggiator setting, so a kept one is sent again after it.
   window.setTimeout(() => applyArp(), PATCH_SETTLE_MS * 2);
-  if (!quiet) setStatus(`Sent "${item.name}" to the Bass Station through the editor. Save it on the Bass Station to keep it in a patch slot.`);
+  if (!quiet) setStatus(`Sent "${shortName(item)}" to the Bass Station through the editor. Save it on the Bass Station to keep it in a patch slot.`);
 }
 
 function download(name, bytes) {
@@ -2295,8 +2435,9 @@ async function importSounds(files) {
           // A sound imported before patch names were read was named after its file, as
           // "silverPack 12". Importing it again gives it its own name.
           const own = BassSounds.patchName(patch);
-          const fileNamed = existing.name === base || new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\d+$`).test(existing.name);
-          if (own && fileNamed && existing.name !== own) {
+          const existingName = baseOf(existing.name);
+          const fileNamed = existingName === base || new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\d+$`).test(existingName);
+          if (own && fileNamed && existingName !== own) {
             await library.rename(existing, own);
             renamed += 1;
           }
@@ -2304,7 +2445,7 @@ async function importSounds(files) {
         }
         // Patches from librarians carry their own names, which are used where there is one.
         const own = BassSounds.patchName(patch);
-        await library.add(own || (patches.length === 1 ? base : `${base} ${index + 1}`), patch, { from: `${file.name}, ${today()}` });
+        await library.add(own || (patches.length === 1 ? base : `${base} ${index + 1}`), patch, { from: `${file.name}, ${today()}` }, browser.dir || "");
         added += 1;
       }
     }
@@ -2413,10 +2554,13 @@ function renderSounds() {
     saveSoon();
     renderSounds();
   }, { disabled: !ready });
-  const shown = ready ? library.items.filter((item) => LibraryTags.matches(soundFilter, item.name, library.info[item.name], fromOf(item))) : [];
+  const here = browser.dir === null ? library.items : library.items.filter((item) => dirOf(item.name) === browser.dir);
+  const shown = ready ? here.filter((item) => LibraryTags.matches(soundFilter, shortName(item), library.info[item.name], fromOf(item))) : [];
+  const places = ready ? ["", ...library.folders] : [];
   $("library-empty").hidden = !ready || shown.length > 0;
   $("library-empty").textContent = !library.items.length
     ? "No sounds in this folder yet. Save the current sound, import a .syx file, or add a backup's patches."
+    : !here.length ? "No sounds in this folder yet. Drag one onto it, or use Move to."
     : state.favouritesOnly && !library.items.some(isFavourite)
       ? "No favourites yet. Click the star beside a sound to make it one."
       : "No sounds match.";
@@ -2424,7 +2568,7 @@ function renderSounds() {
     const row = document.createElement("li");
     const loaded = isLoaded(item);
     const favourite = isFavourite(item);
-    const star = LibraryTags.star(favourite, item.name, () => toggleFavourite(item));
+    const star = LibraryTags.star(favourite, shortName(item), () => toggleFavourite(item));
     row.className = `sound-row selectable${loaded ? " loaded" : ""}`;
     if (loaded) row.setAttribute("aria-current", "true");
     // The name is a button, so clicking anywhere on the row, or pressing Enter on it,
@@ -2432,22 +2576,31 @@ function renderSounds() {
     const text = document.createElement("button");
     text.type = "button";
     text.className = "sound-name";
-    text.textContent = item.name;
+    text.textContent = shortName(item);
     text.title = loaded ? "This sound is on the Bass Station now. Click to send it again." : "Send this sound to the Bass Station";
     const from = document.createElement("small");
-    from.textContent = `${loaded ? "On the Bass Station now. " : ""}${fromOf(item) || `Patch ${BassSounds.slotOf(BassSounds.split(item.bytes)[0])}`}`;
+    const where = browser.dir === null && dirOf(item.name) ? `${dirOf(item.name)}: ` : "";
+    from.textContent = `${where}${loaded ? "On the Bass Station now. " : ""}${fromOf(item) || `Patch ${BassSounds.slotOf(BassSounds.split(item.bytes)[0])}`}`;
     text.append(from);
     const pills = LibraryTags.pills(library.info[item.name]);
     if (pills) text.append(pills);
     row.addEventListener("click", (event) => {
       if (event.target.closest("button") && !event.target.closest(".sound-name")) return;
-      useForPattern(item.name, item.bytes);
+      useForPattern(shortName(item), item.bytes);
       loadSound(item);
     });
+    if (places.length > 1) {
+      row.draggable = true;
+      row.ondragstart = (event) => {
+        event.dataTransfer.setData("text/bass-station-sound", item.name);
+        event.dataTransfer.effectAllowed = "move";
+      };
+    }
     row.append(star, text,
-      actionButton("Tags", "Edit this sound's tags", () => editTags(item.name, item.name)),
+      actionButton("Tags", "Edit this sound's tags", () => editTags(shortName(item), item.name)),
+      ...(places.length > 1 ? [moveSelect(item, places)] : []),
       actionButton("Rename", "Rename this sound and its file", async () => {
-        const name = window.prompt("Rename this sound", item.name)?.trim();
+        const name = window.prompt("Rename this sound", shortName(item))?.trim();
         if (!name) return;
         try {
           await library.rename(item, name);
@@ -2457,7 +2610,7 @@ function renderSounds() {
         renderSounds();
       }),
       actionButton("Delete", "Delete this sound's file from the library folder", async () => {
-        if (!window.confirm(`Delete "${item.name}.syx" from the library folder?`)) return;
+        if (!window.confirm(`Delete "${shortName(item)}.syx" from the library folder?`)) return;
         try {
           await library.remove(item);
         } catch (error) {
@@ -2492,6 +2645,21 @@ function renderSounds() {
       }));
     return row;
   }));
+  renderTree();
+  renderFavourites();
+}
+
+// A menu that moves a sound into another folder of the library.
+function moveSelect(item, places) {
+  const move = document.createElement("select");
+  move.title = "Move this sound into another folder";
+  move.append(new Option("Move to\u2026", ""), ...places.filter((dir) => dir !== dirOf(item.name))
+    .map((dir) => new Option(dir ? dir.replaceAll("/", " / ") : `${library.folder.name} (top)`, `>${dir}`)));
+  move.onchange = () => {
+    if (move.value) moveSound(item, move.value.slice(1));
+  };
+  move.addEventListener("click", (event) => event.stopPropagation());
+  return move;
 }
 
 function bindSounds() {
@@ -2502,6 +2670,10 @@ function bindSounds() {
   $("pattern-save-as").addEventListener("click", () => savePattern({ asNew: true }));
   $("pattern-open").addEventListener("click", openPattern);
   $("load-pattern").addEventListener("click", showSavedPatterns);
+  $("browse").addEventListener("click", () => openBrowser("sounds"));
+  $("browser-close").addEventListener("click", () => $("browser").close());
+  $("browser-folder").addEventListener("click", () => $("library-folder").click());
+  $("browser-new-folder").addEventListener("click", newSoundFolder);
   $("pattern-search").addEventListener("input", (event) => {
     patterns.search = event.target.value;
     renderPatterns();
@@ -3530,7 +3702,7 @@ function bindControls() {
 
   const typing = (target) => /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName);
   window.addEventListener("keydown", (event) => {
-    if ($("help").open || NewWork.isOpen()) return;
+    if ($("help").open || $("browser").open || NewWork.isOpen()) return;
     if (event.key === "?" && !typing(event.target)) {
       openHelp();
       return;

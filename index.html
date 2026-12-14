@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bass Station Grid</title>
-<link rel="stylesheet" href="style.css?v=202612140700">
+<link rel="stylesheet" href="style.css?v=202612141000">
 <script>
   // Set before the page draws, so it doesn't flash the other theme.
   try { if ((localStorage.getItem("midi-grids-theme") || localStorage.getItem("bass-station-grid-theme")) === "light") document.documentElement.dataset.theme = "light"; } catch {}
@@ -21,7 +21,7 @@
   <h1>Bass Station Grid</h1>
   <nav id="views" class="views" aria-label="Views">
     <button type="button" data-view="editor">Editor</button>
-    <button type="button" data-view="sounds">Library</button>
+    <button type="button" data-view="sounds">Patches</button>
     <button type="button" data-view="grid">Grid</button>
   </nav>
   <label title="The key the grid shows. Off shows every note.">Key
@@ -210,6 +210,18 @@
         <canvas id="lane-canvas" class="lane-canvas" aria-label="Drawing area for knob movements"></canvas>
       </section>
     </div>
+    <aside class="favourites-panel" aria-labelledby="favourites-title">
+      <div class="favourites-head">
+        <h2 id="favourites-title">Favourites</h2>
+        <button id="browse" class="primary" type="button" title="Open the library, with its folders, to find, send and organise sounds, patterns and backups" data-icon="library">Browse library&hellip;</button>
+      </div>
+      <p id="favourites-place" class="sounds-note"></p>
+      <h3 class="favourites-group">Sounds</h3>
+      <ul id="favourite-sounds" class="favourites-list"></ul>
+      <h3 class="favourites-group">Patterns</h3>
+      <ul id="favourite-patterns" class="favourites-list"></ul>
+      <p id="favourites-empty" class="sounds-note"></p>
+    </aside>
   </div>
   <p class="hint">Click: add or remove a step. Drag from an empty step: draw a note. Drag the left of a note: move its start. Drag the right of a note: change its length. Cmd-drag: fill steps. Right-click: edit a step. Shift-click: velocity. Hold a note name to hear it, for as long as you hold it. Click step numbers: choose steps. Space: play and stop. T: triplets.</p>
 </div>
@@ -231,10 +243,25 @@
       <ol id="slot-list" class="slot-list"></ol>
     </section>
 
-    <section class="sounds-card" aria-labelledby="library-title">
+  </div>
+</div>
+
+<dialog id="browser" class="browser" aria-labelledby="browser-title">
+  <div class="browser-head">
+    <h2 id="browser-title">Library</h2>
+    <span id="browser-place" class="sounds-note"></span>
+    <div class="spacer"></div>
+    <button id="browser-folder" type="button" data-icon="folder" title="Choose the folder on this computer where the library is kept">Choose library folder&hellip;</button>
+    <button id="browser-close" type="button">Close</button>
+  </div>
+  <div class="browser-body">
+    <nav id="browser-tree" class="browser-tree" aria-label="Folders"></nav>
+    <div class="browser-main">
+  <section id="browser-sounds" class="sounds-card" aria-labelledby="library-title">
       <div class="sounds-head">
-        <h2 id="library-title">Sound library</h2>
+        <h2 id="library-title">Sounds</h2>
         <div class="spacer"></div>
+        <button id="browser-new-folder" type="button" title="Make a folder inside the one you're looking at, to sort sounds into">New folder</button>
         <button id="sound-import" type="button" title="Add the patches in one or more .syx files to the library. Select several files, or a whole pack, at once.">Import .syx</button>
         <button id="sound-export-all" type="button" title="Download every sound in the library as one .syx file">Export all</button>
         <input id="sound-import-file" type="file" accept=".syx,application/octet-stream" multiple hidden>
@@ -247,18 +274,23 @@
       <p id="library-empty" class="sounds-note">No sounds in this folder yet. Save the current sound, import a .syx file, or add a backup's patches.</p>
       <ul id="sound-list" class="sound-list"></ul>
 
-      <h2 class="backups-title">Patterns</h2>
+  </section>
+  <section id="browser-patterns" class="sounds-card" aria-labelledby="patterns-title" hidden>
+      <h2 id="patterns-title" class="backups-title">Patterns</h2>
       <input id="pattern-search" type="search" placeholder="Search patterns and tags" aria-label="Search patterns" spellcheck="false">
       <div id="pattern-tags" class="tag-bar library-tags" role="group" aria-label="Show only favourite patterns, or those with a tag"></div>
       <p id="patterns-empty" class="sounds-note"></p>
       <ul id="pattern-list" class="sound-list"></ul>
 
-      <h2 class="backups-title">Backups</h2>
+  </section>
+  <section id="browser-backups" class="sounds-card" aria-labelledby="backups-title" hidden>
+      <h2 id="backups-title" class="backups-title">Backups</h2>
       <p id="backups-empty" class="sounds-note">No backups yet. Back up all 128 reads every patch from the Bass Station, and saves them as one file in the library's Backups folder.</p>
       <ul id="backup-list" class="sound-list"></ul>
-    </section>
+  </section>
+    </div>
   </div>
-</div>
+</dialog>
 
 <div id="editor-view" class="view editor-view" hidden>
   <p class="editor-credit">The <a href="https://homestudio.app/bs2-editor/" target="_blank" rel="noopener">Bass Station II Web Editor</a> by François Georgy, unchanged. It's free software under the <a href="editor/LICENSE" target="_blank" rel="noopener">GPL-3.0</a>, and its source is <a href="https://github.com/francoisgeorgy/BS2-Web" target="_blank" rel="noopener">on GitHub</a>. Choose the Bass Station under its Settings.</p>
@@ -325,7 +357,7 @@
     <h3>A sound for each pattern</h3>
     <ul>
       <li><b>Sound</b>, beside the patterns, chooses the sound a pattern plays with. Whenever you load that pattern or switch to it, by clicking its number, in a chain or from Song Grid, its sound is sent to the Bass Station: the whole sound is sent through the editor, as Load does.</li>
-      <li>Choosing a sound on the Library tab, from the sound library or from the patches on the Bass Station, also makes it the current pattern's sound, the same as choosing it here.</li>
+      <li>Choosing a sound from the library, or from the patches on the Patches tab, also makes it the current pattern's sound, the same as choosing it here.</li>
       <li>Play doesn't send it again, so a patch you choose on the synth while it plays stays until you switch patterns. To keep a different sound with the pattern, choose it in <b>Sound</b> and click <b>Save</b>.</li>
       <li><b>Whatever's loaded</b> sends nothing, so the pattern plays with the sound the Bass Station has at the time.</li>
       <li>The pattern keeps its own copy of the sound, so it isn't changed by renaming or deleting the sound later. <b>Save</b> saves it with the pattern, and <b>Duplicate</b> copies it.</li>
@@ -346,8 +378,10 @@
       <li>The editor and the grid both talk to the Bass Station, so you can edit the sound while a pattern plays.</li>
     </ul>
 
-    <h3>Library tab</h3>
+    <h3>Library and Patches tab</h3>
     <ul>
+      <li><b>Browse library&hellip;</b>, at the top of the Favourites panel beside the grid, opens the library in its own window. Its folders are on the left: <b>All sounds</b>, the library folder itself, each folder inside it, then <b>Patterns</b> and <b>Backups</b>. <b>New folder</b> makes one inside the folder you're looking at, and new sounds go into that folder too. Drag a sound onto a folder, or use <b>Move to&hellip;</b> beside it, to move it. Folders you make in Finder show up too.</li>
+      <li>Click the star beside a sound or pattern to make it a favourite. Favourites stay in the panel beside the grid: click a sound there to send it to the Bass Station, or a pattern to put it into the pattern you're on. <b>Saved patterns</b>, beside Save, opens the window at the patterns.</li>
       <li><b>Choose library folder</b>, at the end of the row with Save, picks where your library is kept: any folder on this computer, or one in Google Drive or the like to reach it from other computers too. The page remembers it and saves there from then on. After Chrome restarts it may ask again: click <b>Allow library folder</b>. <b>Change library folder</b> moves to another one, and the label beside it shows which folder is in use. <b>Saved patterns</b> shows what's saved there.</li>
       <li><b>On the Bass Station</b> lists its 128 patches with their factory names, from Novation's patch sheet. Click one to choose it on the synth, and the Editor tab follows. The names are only the factory ones, as the Bass Station doesn't store names, so any you've overwritten still show the factory name.</li>
       <li><b>Back up all 128</b> steps the Bass Station through every patch, reads each one, and goes back to the patch you were on. Each patch is also added to the sound library, named after its factory patch, unless the library already has it, so every sound on your Bass Station can be loaded from there. It takes about half a minute. Unsaved changes to the current sound are lost, so save first. The backup is saved as one .syx file in the library folder's <b>Backups</b> folder, which other Bass Station tools can read too.</li>
@@ -413,7 +447,7 @@
 <script src="params.js?v=202611251300"></script>
 <script src="sounds.js?v=202611251300"></script>
 <script src="named-file.js?v=202611251300"></script>
-<script src="folder.js?v=202611251300"></script>
+<script src="folder.js?v=202612141000"></script>
 <script src="sync.js?v=202611251300"></script>
 <script src="backup.js?v=202611251300"></script>
 <script src="recorder.js?v=202611251300"></script>
@@ -422,7 +456,7 @@
 <script src="library-button.js?v=202611261400"></script>
 <script src="grid-icons.js?v=202611261000"></script>
 <script src="new-work.js?v=202612140700"></script>
-<script src="app.js?v=202612140600"></script>
+<script src="app.js?v=202612141000"></script>
 <script>
   // The tools menu closes when you click elsewhere or press Escape.
   document.addEventListener("click", (event) => {
