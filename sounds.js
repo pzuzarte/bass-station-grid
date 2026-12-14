@@ -1,6 +1,7 @@
 "use strict";
 /* Bass Station II patches as the synth sends them: one 154-byte SysEx message, which
-   starts F0 00 20 29 (Novation) 00 33 and holds the patch number at byte 9. The synth
+   starts F0 00 20 29 (Novation) 00 33 and holds the patch number at byte 8, as in every
+   patch read from the synth (byte 7 is 00 for those, and byte 9 is 00). The synth
    sends its current patch when asked with REQUEST. Files can hold several patches
    one after another. The factory names are from Novation's patch sheet. */
 const BassSounds = (() => {
@@ -8,7 +9,11 @@ const BassSounds = (() => {
   const HEADER = [0xF0, 0x00, 0x20, 0x29, 0x00, 0x33];
   const LENGTH = 154;
   const SLOTS = 128;
-  const NUMBER_AT = 9;
+  const NUMBER_AT = 8;
+  // Byte 7 says what a message is: 00 a patch, 40 a request. WRITE is a guess, following
+  // Novation's other synths, where 01 stores a patch at the number in the next byte.
+  const KIND_AT = 7;
+  const WRITE = 0x01;
 
   const FACTORY = ["Anabass 1", "Pulse Sync", "Owl Bass", "Wobbiness", "Acid Morphing", "Wizard of Oz", "Hellish Run",
     "Vinspired 1", "Catch the Metro", "Dr. Organ", "Straight Ahead", "Simple Lead", "Octave Lead", "Punch Stack",
@@ -43,6 +48,14 @@ const BassSounds = (() => {
 
   const slotOf = (patch) => patch[NUMBER_AT];
 
+  // The patch as a message asking the Bass Station to store it as patch number slot.
+  function writeTo(patch, slot) {
+    const message = Array.from(patch);
+    message[KIND_AT] = WRITE;
+    message[NUMBER_AT] = slot;
+    return message;
+  }
+
   // The name stored in the patch's last 16 bytes before F7, or "" if it hasn't one.
   const NAME_LENGTH = 16;
   function patchName(patch) {
@@ -67,7 +80,7 @@ const BassSounds = (() => {
     return bytes;
   }
 
-  return { FACTORY, LENGTH, REQUEST, SLOTS, factoryName, fromHex, isPatch, patchName, sameSound, slotOf, split, toHex };
+  return { FACTORY, LENGTH, REQUEST, SLOTS, factoryName, fromHex, isPatch, patchName, sameSound, slotOf, split, toHex, writeTo };
 })();
 
 if (typeof module !== "undefined") module.exports = BassSounds;

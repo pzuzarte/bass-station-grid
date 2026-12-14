@@ -7,7 +7,7 @@ const BassSounds = require("../sounds.js");
 const patch = (slot, fill = 0) => {
   const bytes = new Array(BassSounds.LENGTH).fill(fill);
   bytes.splice(0, 6, 0xF0, 0x00, 0x20, 0x29, 0x00, 0x33);
-  bytes[9] = slot;
+  bytes[8] = slot;
   bytes[BassSounds.LENGTH - 1] = 0xF7;
   return bytes;
 };
@@ -27,6 +27,14 @@ test("a file of several patches splits into them, skipping anything else", () =>
   assert.equal(found.length, 2);
   assert.deepEqual(found.map(BassSounds.slotOf), [3, 4]);
   assert.equal(found[1][20], 5);
+});
+
+test("a patch becomes a message to store it in another slot, leaving the sound alone", () => {
+  const message = BassSounds.writeTo(patch(3, 9), 77);
+  assert.equal(message[7], 0x01);
+  assert.equal(BassSounds.slotOf(message), 77);
+  assert.equal(message.length, BassSounds.LENGTH);
+  assert.ok(BassSounds.sameSound(message, patch(3, 9)));
 });
 
 test("patches survive being stored as text, and damaged text is refused", () => {

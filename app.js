@@ -37,6 +37,8 @@ const state = {
   favouritesOnly: false, // The Sound library shows only favourites.
   slotFavourites: [], // Patches on the Bass Station marked as favourites.
   slotFavouritesOnly: false,
+  slotNames: {}, // Names of sounds written into patches from the library, by patch number.
+  writeTarget: 70, // The patch Write replaces, on the Patches tab.
   chosenSlot: null, // The patch last chosen, highlighted in the list.
   arp: "patch", // The arpeggiator: as each patch has it, or kept "off" or "on".
   loadedSound: null, // The sound last sent to or chosen on the Bass Station, as bytes, to mark it in the library.
@@ -93,7 +95,7 @@ function saveSoon() {
     const saved = {};
     for (const key of ["root", "scale", "moveNotes", "slots", "current", "bpm", "channel",
       "newLength", "lowOctave", "span", "showAll", "keyOff", "loadedSound", "favouritesOnly", "baseResolution", "triplets", "view",
-      "slotFavourites", "slotFavouritesOnly", "chosenSlot", "arp",
+      "slotFavourites", "slotFavouritesOnly", "chosenSlot", "arp", "slotNames", "writeTarget",
       "chain", "chainOn", "showLane", "laneParam"]) {
       saved[key] = state[key];
     }
@@ -2243,15 +2245,110 @@ function useForPattern(name, bytes) {
   renderPatternSound();
 }
 
+// A patch's name: the sound written into it from here, or the factory one.
+const slotName = (slot) => state.slotNames?.[slot] || BassSounds.factoryName(slot);
+
 async function chooseSlot(slot) {
   if (sounds.busy) return;
   state.chosenSlot = slot;
+  state.writeTarget = slot;
   renderSounds();
   const patch = await selectPatch(slot);
   applyArp();
   markLoaded(patch);
-  if (patch) useForPattern(`${slot} ${BassSounds.factoryName(slot)}`, patch);
-  setStatus(`Chose patch ${slot}${slot < BassSounds.FACTORY.length ? `, "${BassSounds.factoryName(slot)}" from the factory` : ""}${patch ? `, as pattern ${state.current + 1}'s sound` : ""}.${patch ? " Save keeps it with the pattern." : " The patch couldn't be read, so pattern " + (state.current + 1) + "'s sound wasn't changed."}`);
+  if (patch) useForPattern(`${slot} ${slotName(slot)}`, patch);
+  setStatus(`Chose patch ${slot}${state.slotNames?.[slot] ? `, "${slotName(slot)}"` : slot < BassSounds.FACTORY.length ? `, "${BassSounds.factoryName(slot)}" from the factory` : ""}${patch ? `, as pattern ${state.current + 1}'s sound` : ""}.${patch ? " Save keeps it with the pattern." : " The patch couldn't be read, so pattern " + (state.current + 1) + "'s sound wasn't changed."}`);
+}
+
+/* Stores a library sound in a patch on the Bass Station. Novation doesn't document a way to
+   do this, so the message is a guess (see BassSounds.writeTo), and the patch is read back
+   to see whether it took. If it didn't, the sound is sent to play, to save on the synth. */
+async function writeToSlot(item, slot) {
+  if (sounds.busy || !readyForPatches()) return;
+  const patch = BassSounds.split(item.bytes)[0];
+  if (!patch) {
+    setStatus(`"${shortName(item)}" isn't a single Bass Station patch.`, true);
+    return;
+  }
+  if (!window.confirm(`Write "${shortName(item)}" into patch ${slot} on the Bass Station?\n\nThis replaces "${slotName(slot)}" there, and only a backup can bring it back.`)) return;
+  sounds.busy = { cancelled: false };
+  let stored = null;
+  try {
+    setStatus(`Writing "${shortName(item)}" into patch ${slot}...`);
+    state.output.send(BassSounds.writeTo(patch, slot));
+    await pause(PATCH_SETTLE_MS * 4);
+    stored = await selectPatch(slot);
+  } finally {
+    sounds.busy = null;
+  }
+  state.chosenSlot = slot;
+  state.writeTarget = slot;
+  if (stored && BassSounds.sameSound(stored, patch)) {
+    state.slotNames = { ...state.slotNames, [slot]: shortName(item) };
+    markLoaded(stored);
+    applyArp();
+    setStatus(`Wrote "${shortName(item)}" into patch ${slot}, and read it back: the Bass Station has it there.`);
+    return;
+  }
+  if (!stored) {
+    renderSounds();
+    setStatus(`Sent "${shortName(item)}" to patch ${slot}, but the Bass Station didn't send the patch back, so it can't be checked. Choose patch ${slot} on the left to hear what's there.`, true);
+    return;
+  }
+  // Not stored: patch N is chosen on the synth now, so the sound is played there to save by hand.
+  await loadSound(item, { quiet: true });
+  setStatus(`The Bass Station didn't store it: patch ${slot} still has its old sound. "${shortName(item)}" is playing now, so to keep it in patch ${slot}, press SAVE on the Bass Station, choose patch ${slot}, and press SAVE again.`, true);
+}
+
+const toSlotFilter = LibraryTags.filter();
+
+function renderToSlot() {
+  const target = $("to-slot-target");
+  if (target.options.length !== BassSounds.SLOTS || target.dataset.names !== JSON.stringify(state.slotNames)) {
+    target.replaceChildren(...Array.from({ length: BassSounds.SLOTS }, (_, slot) => new Option(`${slot}  ${slotName(slot)}`, String(slot))));
+    target.dataset.names = JSON.stringify(state.slotNames);
+  }
+  target.value = String(state.writeTarget ?? 70);
+  const ready = library.status === "ready";
+  const connected = Boolean(state.output && state.input && state.midi?.sysexEnabled);
+  $("to-slot-search").disabled = !ready;
+  $("to-slot-favourites").setAttribute("aria-pressed", String(toSlotFilter.favourites));
+  toSlotFilter.words = sounds.toSlotSearch || "";
+  const shown = ready ? library.items.filter((item) => LibraryTags.matches(toSlotFilter, shortName(item), library.info[item.name])) : [];
+  const rows = shown.map((item) => {
+    const row = document.createElement("li");
+    row.className = `to-slot-row${isLoaded(item) ? " loaded" : ""}`;
+    row.draggable = true;
+    row.ondragstart = (event) => {
+      event.dataTransfer.setData("text/bass-station-sound", item.name);
+      event.dataTransfer.effectAllowed = "copyMove";
+    };
+    const star = LibraryTags.star(isFavourite(item), shortName(item), () => toggleFavourite(item));
+    const name = document.createElement("span");
+    name.className = "to-slot-name";
+    name.textContent = shortName(item);
+    if (dirOf(item.name)) {
+      const where = document.createElement("small");
+      where.textContent = dirOf(item.name);
+      name.append(where);
+    }
+    const hear = actionButton("Hear", "Play this sound on the Bass Station without storing it", () => loadSound(item));
+    const write = actionButton(`Write to ${state.writeTarget}`, `Store this sound in patch ${state.writeTarget}, replacing "${slotName(state.writeTarget)}"`,
+      () => writeToSlot(item, state.writeTarget));
+    write.className = "primary";
+    write.disabled = !connected;
+    row.append(star, name, hear, write);
+    return row;
+  });
+  if (!rows.length) {
+    const empty = document.createElement("li");
+    empty.className = "sounds-note";
+    empty.textContent = !ready ? "Choose your library folder, in Browse library, to see your sounds here."
+      : toSlotFilter.favourites && !library.items.some(isFavourite) ? "No favourite sounds yet. Click a star to make one."
+        : library.items.length ? "No sounds match." : "No sounds in your library yet.";
+    rows.push(empty);
+  }
+  $("to-slot-list").replaceChildren(...rows);
 }
 
 async function saveCurrentSound() {
@@ -2515,8 +2612,21 @@ function renderSounds() {
     button.classList.toggle("chosen", slot === state.chosenSlot);
     button.setAttribute("aria-pressed", String(slot === state.chosenSlot));
     const name = document.createElement("span");
-    name.textContent = BassSounds.factoryName(slot);
+    name.textContent = slotName(slot);
     button.append(name);
+    // A sound dragged from the library onto a patch is written into it.
+    button.ondragover = (event) => {
+      if (!event.dataTransfer.types.includes("text/bass-station-sound")) return;
+      event.preventDefault();
+      button.classList.add("drop");
+    };
+    button.ondragleave = () => button.classList.remove("drop");
+    button.ondrop = (event) => {
+      event.preventDefault();
+      button.classList.remove("drop");
+      const sound = library.items.find((other) => other.name === event.dataTransfer.getData("text/bass-station-sound"));
+      if (sound) writeToSlot(sound, slot);
+    };
     const star = actionButton(favourites.has(slot) ? "\u2605" : "\u2606",
       favourites.has(slot) ? "Remove from favourites" : "Add to favourites", () => toggleSlotFavourite(slot));
     star.className = "favourite";
@@ -2532,6 +2642,7 @@ function renderSounds() {
     rows.push(empty);
   }
   $("slot-list").replaceChildren(...rows);
+  renderToSlot();
 
   const ready = library.status === "ready";
   const folderState = {
@@ -3677,6 +3788,19 @@ function bindControls() {
     select.addEventListener("change", (event) => chooseArp(event.target.value));
   }
   renderArp();
+  $("to-slot-target").addEventListener("change", (event) => {
+    state.writeTarget = Number(event.target.value);
+    saveSoon();
+    renderToSlot();
+  });
+  $("to-slot-search").addEventListener("input", (event) => {
+    sounds.toSlotSearch = event.target.value;
+    renderToSlot();
+  });
+  $("to-slot-favourites").addEventListener("click", () => {
+    toSlotFilter.favourites = !toSlotFilter.favourites;
+    renderToSlot();
+  });
   $("slot-favourites-only").addEventListener("click", () => {
     state.slotFavouritesOnly = !state.slotFavouritesOnly;
     saveSoon();

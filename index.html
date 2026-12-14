@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bass Station Grid</title>
-<link rel="stylesheet" href="style.css?v=202612141000">
+<link rel="stylesheet" href="style.css?v=202612141400">
 <script>
   // Set before the page draws, so it doesn't flash the other theme.
   try { if ((localStorage.getItem("midi-grids-theme") || localStorage.getItem("bass-station-grid-theme")) === "light") document.documentElement.dataset.theme = "light"; } catch {}
@@ -243,6 +243,20 @@
       <ol id="slot-list" class="slot-list"></ol>
     </section>
 
+    <section class="sounds-card" aria-labelledby="to-slot-title">
+      <div class="sounds-head">
+        <h2 id="to-slot-title">From your library</h2>
+        <button id="to-slot-favourites" class="toggle" type="button" aria-pressed="false" title="Show only your favourite sounds">&#9733; Favourites</button>
+        <div class="spacer"></div>
+        <label title="The patch on the Bass Station that Write replaces. Clicking a patch on the left chooses it too.">Write into patch
+          <select id="to-slot-target"></select>
+        </label>
+      </div>
+      <input id="to-slot-search" type="search" placeholder="Search your sounds" spellcheck="false" autocomplete="off" aria-label="Search your sounds">
+      <p id="to-slot-note" class="sounds-note">Write stores a sound in the patch chosen above, replacing what's there, then reads it back to check. Or drag a sound onto a patch on the left. Hear only plays it, without storing it.</p>
+      <ol id="to-slot-list" class="to-slot-list"></ol>
+    </section>
+
   </div>
 </div>
 
@@ -384,6 +398,8 @@
       <li>Click the star beside a sound or pattern to make it a favourite. Favourites stay in the panel beside the grid: click a sound there to send it to the Bass Station, or a pattern to put it into the pattern you're on. <b>Saved patterns</b>, beside Save, opens the window at the patterns.</li>
       <li><b>Choose library folder</b>, at the end of the row with Save, picks where your library is kept: any folder on this computer, or one in Google Drive or the like to reach it from other computers too. The page remembers it and saves there from then on. After Chrome restarts it may ask again: click <b>Allow library folder</b>. <b>Change library folder</b> moves to another one, and the label beside it shows which folder is in use. <b>Saved patterns</b> shows what's saved there.</li>
       <li><b>On the Bass Station</b> lists its 128 patches with their factory names, from Novation's patch sheet. Click one to choose it on the synth, and the Editor tab follows. The names are only the factory ones, as the Bass Station doesn't store names, so any you've overwritten still show the factory name.</li>
+      <li><b>From your library</b>, beside it, lists your library's sounds. <b>Write to</b> stores one in the patch chosen at the top, replacing what's there, and dragging a sound onto a patch on the left does the same. It asks first. Clicking a patch on the left chooses it as the one to write into. Back up first, as only a backup brings a replaced patch back. A patch you write into shows the sound's name.</li>
+      <li>Novation doesn't document how to store a patch from a computer, so Write is a best guess, and the page reads the patch back to check. If the Bass Station didn't store it, the status says so and plays the sound instead: press <b>SAVE</b> on the Bass Station, choose the patch, and press <b>SAVE</b> again to keep it there. <b>Hear</b> only plays a sound, without storing it.</li>
       <li><b>Back up all 128</b> steps the Bass Station through every patch, reads each one, and goes back to the patch you were on. Each patch is also added to the sound library, named after its factory patch, unless the library already has it, so every sound on your Bass Station can be loaded from there. It takes about half a minute. Unsaved changes to the current sound are lost, so save first. The backup is saved as one .syx file in the library folder's <b>Backups</b> folder, which other Bass Station tools can read too.</li>
       <li>The patch you chose is highlighted. Click the star beside a patch to make it a favourite, and <b>Favourites</b> beside the title shows only those. These favourites are kept in this browser.</li>
       <li><b>Arpeggiator</b>, here and as <b>Arp</b> on the Grid tab, is one setting. <b>As the patch</b> leaves the arpeggiator as each patch has it. <b>Off</b> turns it off, and <b>On</b> turns it on, and either is sent again whenever the patch changes, on the Bass Station or from this page, so a patch with its arpeggiator on doesn't switch it back. Unless it's Off, the page sends the Bass Station MIDI clock at the grid's tempo, playing or stopped, so the arpeggiator keeps time with the grid. It doesn't start the Bass Station's own sequencer, which only Send clock does.</li>
@@ -445,7 +461,7 @@
 
 <script src="music.js?v=202611251300"></script>
 <script src="params.js?v=202611251300"></script>
-<script src="sounds.js?v=202611251300"></script>
+<script src="sounds.js?v=202612141400"></script>
 <script src="named-file.js?v=202611251300"></script>
 <script src="folder.js?v=202612141000"></script>
 <script src="sync.js?v=202611251300"></script>
@@ -456,7 +472,7 @@
 <script src="library-button.js?v=202611261400"></script>
 <script src="grid-icons.js?v=202611261000"></script>
 <script src="new-work.js?v=202612140700"></script>
-<script src="app.js?v=202612141000"></script>
+<script src="app.js?v=202612141400"></script>
 <script>
   // The tools menu closes when you click elsewhere or press Escape.
   document.addEventListener("click", (event) => {
