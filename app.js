@@ -2486,6 +2486,10 @@ async function backUpAll() {
 // spaces out anything it sends straight away, keeping the order.
 const EDITOR_GAP_MS = 1.5;
 
+// When the editor's last paced message goes out, by Date.now(), so a sound sent for Song
+// Grid can wait until it's all there.
+let editorDoneAt = 0;
+
 function paceEditorMidi(frame) {
   const win = frame.contentWindow;
   if (!win || !win.MIDIOutput || win.MIDIOutput.prototype.paced) return;
@@ -2497,6 +2501,7 @@ function paceEditorMidi(frame) {
     next = Math.max(next, now);
     const at = next;
     next += EDITOR_GAP_MS;
+    editorDoneAt = Date.now() + (next - now);
     return send.call(this, data, at);
   };
   win.MIDIOutput.prototype.paced = true;
@@ -3371,6 +3376,16 @@ function reportLoaded(parts, ok) {
   return { ok, message };
 }
 
+// Waits, up to 8 seconds, until the editor has sent every setting of a sound, so Song Grid
+// starts a song once the sound is in. The editor starts sending a moment after it's given one.
+async function editorSettled() {
+  const pause = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+  const until = Date.now() + 8000;
+  await pause(300);
+  while (Date.now() < until && Date.now() < editorDoneAt + 100) await pause(Math.min(200, editorDoneAt + 100 - Date.now()));
+  await pause(PATCH_SETTLE_MS);
+}
+
 async function loadAssets(assets) {
   const patterns = loadSlotAssets(assets);
   const patch = assets.sound?.data?.patch;
@@ -3382,6 +3397,7 @@ async function loadAssets(assets) {
       sound = "There's no MIDI output, so the sound wasn't sent to the Bass Station.";
     } else {
       await loadSound({ name: assets.sound.label || "Song sound", bytes: new Uint8Array(patch) });
+      await editorSettled();
       sound = "Sent the sound to the Bass Station through the editor. Save it on the Bass Station to keep it in a patch slot.";
     }
   }
@@ -3432,7 +3448,7 @@ async function fetchPicked({ patterns: ids = [], sound = null, sounds = null } =
     if (!item) continue;
     const data = { bars: item.bars, notes: JSON.parse(JSON.stringify(item.notes)) };
     if (item.lanes) data.lanes = JSON.parse(JSON.stringify(item.lanes));
-    picked.push({ id, ref: null, label: item.name, length: barsText(item.bars), notes: item.notes.length, data });
+    picked.push({ id, ref: null, label: item.name, length: barsText(item.bars), notes: item.notes.length, data, ...patternSound(item) });
   }
   // Song Grid can keep several of this grid's sounds, and asks for them as a list.
   const kept = [];
@@ -3442,6 +3458,10 @@ async function fetchPicked({ patterns: ids = [], sound = null, sounds = null } =
   }
   return { patterns: picked, sound: kept[0] || null, sounds: kept };
 }
+
+// The sound a pattern file was saved with, as Song Grid keeps a song's sound. If the song
+// has none for this grid, it takes it.
+const patternSound = (item) => (item.sound ? { sound: { id: `pattern:${item.name}`, label: item.name, data: { patch: Array.from(item.sound) } } } : {});
 
 // One sound Song Grid asked for, by its id in the catalog, ready to keep with a song.
 async function pickedSound(sound) {
@@ -3468,7 +3488,7 @@ function readFilesForSong({ files = [] } = {}) {
     if (item.lanes) data.lanes = JSON.parse(JSON.stringify(item.lanes));
     const sound = item.sound ? { name: name, bytes: Array.from(item.sound) } : null;
     if (sound) data.sound = sound;
-    patterns.push({ id: `file:${name}`, ref: null, label: name, length: barsText(item.bars), notes: item.notes.length, data });
+    patterns.push({ id: `file:${name}`, ref: null, label: name, length: barsText(item.bars), notes: item.notes.length, data, ...patternSound({ ...item, name }) });
   }
   return { patterns, skipped };
 }
