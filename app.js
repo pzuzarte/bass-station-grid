@@ -2183,6 +2183,7 @@ async function selectPatch(slot) {
   // says which it is, so it's asked again, a little later, until it's the one chosen.
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const patch = await requestPatch();
+    if (patch && BassSounds.slotOf(patch) === slot) noteSlotName(slot, patch);
     if (!patch || BassSounds.slotOf(patch) === slot) return patch;
     await pause(PATCH_SETTLE_MS * (attempt + 1));
   }
@@ -2245,8 +2246,43 @@ function useForPattern(name, bytes) {
   renderPatternSound();
 }
 
-// A patch's name: the sound written into it from here, or the factory one.
+// A patch's name: as the Bass Station last sent it, or given here, or the factory one.
 const slotName = (slot) => state.slotNames?.[slot] || BassSounds.factoryName(slot);
+
+// Each patch holds its own name, so reading one shows what's really in that slot.
+function noteSlotName(slot, patch) {
+  const own = BassSounds.patchName(patch);
+  if (!own || state.slotNames?.[slot] === own) return;
+  state.slotNames = { ...state.slotNames, [slot]: own };
+  saveSoon();
+}
+
+// Steps through all 128 patches to read their names, then goes back to the one it started on.
+async function readAllPatches() {
+  if (sounds.busy) {
+    sounds.busy.cancelled = true;
+    return;
+  }
+  if (!readyForPatches()) return;
+  if (!window.confirm("This steps the Bass Station through all 128 patches to read their names, then goes back to the one you're on. It takes about half a minute, and unsaved changes to the current sound will be lost. Read them now?")) return;
+  const job = { cancelled: false };
+  sounds.busy = job;
+  $("read-all").textContent = "Stop";
+  const start = await requestPatch();
+  let read = 0;
+  for (let slot = 0; slot < BassSounds.SLOTS && !job.cancelled; slot += 1) {
+    setStatus(`Reading patch ${slot + 1} of ${BassSounds.SLOTS}...`);
+    if (await selectPatch(slot)) read += 1;
+    if (slot % 8 === 7) renderSounds();
+  }
+  if (start) await selectPatch(BassSounds.slotOf(start));
+  sounds.busy = null;
+  $("read-all").textContent = "Read all 128";
+  renderSounds();
+  const missed = BassSounds.SLOTS - read;
+  setStatus(job.cancelled ? `Stopped after reading ${plural(read, "patch", "patches")}.`
+    : `Read ${plural(read, "patch", "patches")} from the Bass Station, and the list shows their names.${missed ? ` ${missed} didn't arrive, so they keep the names they had.` : ""}`, Boolean(missed) && !job.cancelled);
+}
 
 async function chooseSlot(slot) {
   if (sounds.busy) return;
@@ -2290,7 +2326,8 @@ async function writeToSlot(item, slot) {
   if (!unchanged) {
     // The Bass Station can send a stored patch back a little different from what it was
     // given, so a patch that changed counts as written, and gets the sound's name.
-    state.slotNames = { ...state.slotNames, [slot]: shortName(item) };
+    // The name the Bass Station keeps in the patch, as read back, or else the sound's.
+    state.slotNames = { ...state.slotNames, [slot]: (stored && BassSounds.patchName(stored)) || shortName(item) };
     saveSoon();
     if (stored) markLoaded(stored);
     else renderSounds();
@@ -2411,6 +2448,7 @@ async function backUpAll() {
     setStatus(`Backing up patch ${slot + 1} of ${BassSounds.SLOTS}...`);
     let patch = await selectPatch(slot);
     if (!patch) patch = await requestPatch();
+    if (slot % 8 === 7) renderSounds();
     if (patch) patches.push(patch);
     else {
       patches.push(null);
@@ -2593,7 +2631,8 @@ async function addPatchesToLibrary(backup) {
     for (const patch of backup.patches) {
       if (!patch || inLibrary(patch)) continue;
       const slot = BassSounds.slotOf(patch);
-      await library.add(slot < BassSounds.FACTORY.length ? `${slot} ${BassSounds.factoryName(slot)}` : `Patch ${slot}`, patch, { from: `${backup.name}, patch ${slot}` });
+      const own = BassSounds.patchName(patch);
+      await library.add(own || (slot < BassSounds.FACTORY.length ? `${slot} ${BassSounds.factoryName(slot)}` : `Patch ${slot}`), patch, { from: `${backup.name}, patch ${slot}` });
       added += 1;
     }
   } catch (error) {
@@ -3828,6 +3867,7 @@ function bindControls() {
     toSlotFilter.favourites = !toSlotFilter.favourites;
     renderToSlot();
   });
+  $("read-all").addEventListener("click", readAllPatches);
   $("slot-favourites-only").addEventListener("click", () => {
     state.slotFavouritesOnly = !state.slotFavouritesOnly;
     saveSoon();

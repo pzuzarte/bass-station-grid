@@ -237,9 +237,10 @@
         </label>
         <div class="spacer"></div>
         <button id="save-current" type="button" title="Ask the Bass Station for the sound it's playing, and add it to the library">Save current sound</button>
+        <button id="read-all" type="button" title="Step through all 128 patches on the Bass Station to read their names, then go back to the one you're on">Read all 128</button>
         <button id="backup-all" class="primary" type="button" title="Read all 128 patches from the Bass Station, keep them as a backup, and add each to the sound library">Back up all 128</button>
       </div>
-      <p class="sounds-note">Click a patch to choose it on the Bass Station. The names are the factory ones, from Novation's patch sheet. Patches 70-127 started as init patches for your own sounds.</p>
+      <p class="sounds-note">Click a patch to choose it on the Bass Station. Each patch keeps its own name, and the list shows it once the patch has been read: by clicking it, writing into it, Read all 128 or Back up all 128. Until then it shows the factory name. Right-click a patch to name it yourself.</p>
       <ol id="slot-list" class="slot-list"></ol>
     </section>
 
@@ -398,6 +399,7 @@
       <li>Click the star beside a sound or pattern to make it a favourite. Favourites stay in the panel beside the grid: click a sound there to send it to the Bass Station, or a pattern to put it into the pattern you're on. <b>Saved patterns</b>, beside Save, opens the window at the patterns.</li>
       <li><b>Choose library folder</b>, at the end of the row with Save, picks where your library is kept: any folder on this computer, or one in Google Drive or the like to reach it from other computers too. The page remembers it and saves there from then on. After Chrome restarts it may ask again: click <b>Allow library folder</b>. <b>Change library folder</b> moves to another one, and the label beside it shows which folder is in use. <b>Saved patterns</b> shows what's saved there.</li>
       <li><b>On the Bass Station</b> lists its 128 patches with their factory names, from Novation's patch sheet. Click one to choose it on the synth, and the Editor tab follows. The names are only the factory ones, as the Bass Station doesn't store names, so any you've overwritten still show the factory name.</li>
+      <li>Each patch on the Bass Station holds its own name. The list shows it once the page has read that patch: when you click it, write into it, or use <b>Read all 128</b> or <b>Back up all 128</b>. The page remembers them, so they show next time too. <b>Read all 128</b> steps the Bass Station through every patch, which takes about half a minute, and loses unsaved changes to the current sound, so the page doesn't do it by itself when the Bass Station is turned on. Click it again to stop.</li>
       <li><b>From your library</b>, beside it, lists your library's sounds. <b>Write to</b> stores one in the patch chosen at the top, replacing what's there, and dragging a sound onto a patch on the left does the same. It asks first. Clicking a patch on the left chooses it as the one to write into. Back up first, as only a backup brings a replaced patch back. A patch you write into shows the sound's name. To name a patch yourself, such as one you saved on the Bass Station, right-click it; leave the name empty for the factory one.</li>
       <li>Novation doesn't document how to store a patch from a computer, so Write is a best guess, and the page reads the patch back to check. If the Bass Station didn't store it, the status says so and plays the sound instead: press <b>SAVE</b> on the Bass Station, choose the patch, and press <b>SAVE</b> again to keep it there. <b>Hear</b> only plays a sound, without storing it.</li>
       <li><b>Back up all 128</b> steps the Bass Station through every patch, reads each one, and goes back to the patch you were on. Each patch is also added to the sound library, named after its factory patch, unless the library already has it, so every sound on your Bass Station can be loaded from there. It takes about half a minute. Unsaved changes to the current sound are lost, so save first. The backup is saved as one .syx file in the library folder's <b>Backups</b> folder, which other Bass Station tools can read too.</li>
@@ -472,7 +474,7 @@
 <script src="library-button.js?v=202611261400"></script>
 <script src="grid-icons.js?v=202611261000"></script>
 <script src="new-work.js?v=202612140700"></script>
-<script src="app.js?v=202612141500"></script>
+<script src="app.js?v=202612141600"></script>
 <script>
   // The tools menu closes when you click elsewhere or press Escape.
   document.addEventListener("click", (event) => {
