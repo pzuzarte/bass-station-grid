@@ -242,7 +242,9 @@ function switchTo(index) {
 // library doesn't change the pattern.
 function sendPatternSound() {
   const sound = slot().sound;
-  if (!sound || !state.output) return;
+  // A song from Song Grid plays with the one sound it sent as it started, so the
+  // patterns it plays don't change it.
+  if (!sound || !state.output || state.followingSong) return;
   // Already on the Bass Station, perhaps with knob changes made since, so it's left as it is.
   if (state.loadedSound && BassSounds.sameSound(state.loadedSound, sound.bytes)) return;
   loadSound({ name: sound.name, bytes: Uint8Array.from(sound.bytes) }, { quiet: true })
@@ -3583,6 +3585,7 @@ const link = Sync.connect({
     // Song Grid sends this page its part just before it starts playback.
     song = pendingSong;
     pendingSong = null;
+    state.followingSong = Boolean(song);
     play({ startAt: at, fromLink: true });
     return state.playing;
   },
@@ -3613,7 +3616,10 @@ const announceTempo = () => link.announceTempo({
 });
 
 function play({ startAt = null, fromLink = false } = {}) {
-  if (!fromLink) song = null;
+  if (!fromLink) {
+    song = null;
+    state.followingSong = false;
+  }
   if (song) Object.assign(Sync.songStart(song), { pulse: 0, muted: false });
   if (!state.output) {
     setStatus("No MIDI output connected. Connect the Bass Station and turn it on.", true);
@@ -3644,6 +3650,7 @@ function allNotesOff(at) {
 }
 
 function stop({ fromLink = false } = {}) {
+  state.followingSong = false;
   state.queued = null;
   if (!state.playing) return;
   if (!fromLink) link.announceStop();
