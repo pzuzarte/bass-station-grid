@@ -3446,7 +3446,12 @@ async function loadAssets(assets) {
   const valid = Array.isArray(patch) && patch.length === 154 && patch[0] === 0xF0 && patch[patch.length - 1] === 0xF7
     && patch.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 0xFF);
   let sound = "";
-  if (valid) {
+  // A sound the Bass Station already has, such as when a song starts again, isn't sent
+  // again, so the song starts at once and knob changes made to it stay.
+  const already = valid && state.loadedSound && BassSounds.sameSound(state.loadedSound, patch);
+  if (already) {
+    sound = "The Bass Station already has the sound.";
+  } else if (valid) {
     if (!state.output) {
       sound = "There's no MIDI output, so the sound wasn't sent to the Bass Station.";
     } else {
