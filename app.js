@@ -254,6 +254,14 @@ function sendPatternSound() {
 /* The sound the Bass Station is playing, as far as this page knows: the last one it sent
    or read, or the patch last chosen on the synth. Its name is a library sound's with the
    same settings, else the patch's own name. edited: knobs have moved since. */
+/* A sound's own name: a library sound with the same settings, else the name stored in
+   the patch, else fallback. Patterns are named apart from their sounds. */
+function soundNameOf(bytes, fallback = "") {
+  if (!bytes) return fallback;
+  const match = library.status === "ready" ? library.items.find((item) => BassSounds.sameSound(item.bytes, bytes)) : null;
+  return match ? shortName(match) : BassSounds.patchName(bytes) || fallback;
+}
+
 function heardSound() {
   const bytes = state.loadedSound;
   const edited = Object.keys(state.values || {}).some((id) => id !== "arp.on");
@@ -288,6 +296,8 @@ function renderPatternSound() {
   const options = [new Option("What's loaded", "")];
   const items = library.status === "ready" ? library.items : [];
   const match = sound ? items.findIndex((item) => BassSounds.sameSound(item.bytes, Uint8Array.from(sound.bytes))) : -1;
+  // Sounds kept before they had names of their own were named after their pattern.
+  if (sound && slot().name && sound.name === slot().name) sound.name = soundNameOf(sound.bytes, sound.name);
   if (sound && match < 0) options.push(new Option(`${sound.name} (kept with the pattern)`, "kept"));
   for (const [index, item] of items.entries()) options.push(new Option(item.name, String(index)));
   select.replaceChildren(...options);
@@ -1641,7 +1651,7 @@ function readPatternFile(bytes) {
       bpm: Number.isFinite(data.bpm) ? Math.max(20, Math.min(300, data.bpm)) : null,
       sound: sound && BassSounds.split(sound).length === 1 ? sound : null,
       soundFrom: typeof data.soundFrom === "string" ? data.soundFrom : "",
-      soundName: typeof data.soundName === "string" ? data.soundName.slice(0, 80) : "",
+      soundName: typeof data.soundName === "string" && data.soundName ? data.soundName.slice(0, 80) : sound ? soundNameOf(sound) : "",
     };
   } catch {
     return null;
@@ -1813,13 +1823,13 @@ async function savePattern({ asNew = false } = {}) {
     item.name = saved.name;
     item.saved = patternSignature(item);
     // The pattern now plays with the sound it was saved with, so it sounds the same next time.
-    if (result.patch && !item.sound) item.sound = { name: result.soundName || saved.name, bytes: Array.from(result.patch) };
+    if (result.patch && !item.sound) item.sound = { name: result.soundName || soundNameOf(result.patch, saved.name), bytes: Array.from(result.patch) };
     renderPatternSound();
-    // The sound also goes into the sound library, named after the pattern, unless it's there.
+    // The sound also goes into the sound library, under its own name, unless it's there.
     let soundAdded = null;
     if (result.patch && library.status === "ready" && !inLibrary(result.patch)) {
       try {
-        soundAdded = await library.add(saved.name, result.patch, { from: `Pattern "${saved.name}", ${today()}` });
+        soundAdded = await library.add(result.soundName || soundNameOf(result.patch, saved.name), result.patch, { from: `Pattern "${saved.name}", ${today()}` });
       } catch {
         soundAdded = null;
       }
@@ -2032,7 +2042,7 @@ function loadSavedPattern(item, { notesOnly = false } = {}) {
   state.slots[state.current] = { bars: item.bars, notes: JSON.parse(JSON.stringify(item.notes)), name: item.name, fileKey: item.fileKey || null };
   if (item.lanes) state.slots[state.current].lanes = JSON.parse(JSON.stringify(item.lanes));
   state.slots[state.current].saved = patternSignature(state.slots[state.current]);
-  if (item.sound && !notesOnly) state.slots[state.current].sound = { name: item.soundName || item.name, bytes: Array.from(item.sound) };
+  if (item.sound && !notesOnly) state.slots[state.current].sound = { name: item.soundName || soundNameOf(item.sound, item.name), bytes: Array.from(item.sound) };
   if (item.bpm) state.bpm = item.bpm;
   if (item.notes.length) {
     const lowest = Math.min(...item.notes.map((n) => n.note));
@@ -3522,7 +3532,7 @@ async function fetchPicked({ patterns: ids = [], sound = null, sounds = null } =
 
 // The sound a pattern file was saved with, as Song Grid keeps a song's sound. If the song
 // has none for this grid, it takes it.
-const patternSound = (item) => (item.sound ? { sound: { id: `pattern:${item.name}`, label: item.soundName || item.name, data: { patch: Array.from(item.sound) } } } : {});
+const patternSound = (item) => (item.sound ? { sound: { id: `pattern:${item.name}`, label: item.soundName || soundNameOf(item.sound, item.name), data: { patch: Array.from(item.sound) } } } : {});
 
 // One sound Song Grid asked for, by its id in the catalog, ready to keep with a song.
 async function pickedSound(sound) {
