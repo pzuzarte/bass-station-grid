@@ -291,3 +291,22 @@ test("cues carry a tempo, transpose and preset when they're valid, and mutes com
   Sync.songNextBar(part);
   assert.equal(Sync.songSilenced(part), false);
 });
+
+test("a change made while the song plays reaches the grid it's for, from the bar it names", () => {
+  const plan = { bars: 8, parts: { "Bass Station Grid": [{ bar: 0, pattern: 0 }, { bar: 4, pattern: 1 }] } };
+  const part = Sync.songStart(Sync.songPart(plan, "Bass Station Grid"));
+  const move = Sync.songMove({ atBar: 2, parts: { "Bass Station Grid": [{ bar: 0, pattern: null }, { bar: 4, pattern: 3 }], "S-1 Grid": [{ bar: 0, pattern: 5 }] } }, 8);
+  part.moves.push(move);
+  Sync.songNextBar(part);
+  assert.equal(Sync.songLive(part, part.bar), null, "nothing changed yet at bar 1");
+  Sync.songNextBar(part);
+  assert.deepEqual(part.cues, [{ bar: 0, pattern: null }, { bar: 4, pattern: 3 }]);
+  assert.deepEqual(Sync.songLive(part, part.bar), { bar: 0, pattern: null }, "the block playing goes silent from bar 2");
+  assert.equal(Sync.songLive(part, part.bar), null, "only once");
+  const other = Sync.songStart(Sync.songPart(plan, "Bass Station Grid"));
+  other.moves.push(Sync.songMove({ atBar: 4, parts: { "Bass Station Grid": [{ bar: 0, pattern: 2 }, { bar: 4, pattern: 3 }] } }, 8));
+  for (let i = 0; i < 4; i += 1) Sync.songNextBar(other);
+  assert.equal(Sync.songLive(other, other.bar), null, "a bar that starts a cue plays the cue itself");
+  assert.equal(Sync.songCue(other, other.bar).pattern, 3);
+  assert.equal(Sync.songMove({ atBar: 1, parts: "x" }, 8), null);
+});

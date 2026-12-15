@@ -344,6 +344,10 @@ header.bar { gap: 6px 10px; }
 .slot-button.chosen { color: var(--accent-text); background: var(--accent); border-color: var(--accent); font-weight: 700; }
 .slot-button.chosen span { color: var(--accent-text); }
 .arp-choice select { margin-left: 4px; }
+.arp-stack { display: flex; flex-direction: column; gap: 4px; }
+.arp-tempo { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }
+.arp-tempo input { width: 5em; }
+.arp-tempo.off { opacity: 0.55; }
 
 /* The name of the pattern, shown large so it's clear which one is loaded. */
 .name-bar { align-items: center; }

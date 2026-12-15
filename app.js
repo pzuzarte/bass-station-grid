@@ -801,6 +801,7 @@ function renderAll() {
   renderStepControls();
   renderBarsOptions();
   $("bpm").value = state.bpm;
+  renderPatchTempo();
   $("new-length").value = state.newLength;
   $("octave").value = String(state.lowOctave);
   $("span").value = String(state.span);
@@ -2973,6 +2974,29 @@ function renderArp() {
     if (!select.options.length) select.replaceChildren(...ARP_MODES.map(([value, label]) => new Option(label, value)));
     select.value = state.arp;
   }
+  renderPatchTempo();
+}
+
+// The tempo under the arpeggiator on the Patches page is the grid's tempo, shown there too.
+function renderPatchTempo() {
+  const box = $("patch-bpm");
+  if (!box) return;
+  if (document.activeElement !== box) box.value = String(currentBpm());
+  box.closest(".arp-tempo")?.classList.toggle("off", !arpClock());
+}
+
+function setPatchTempo() {
+  const value = Math.round(Number($("patch-bpm").value));
+  if (!(value >= 20 && value <= 300)) {
+    renderPatchTempo();
+    setStatus("Enter a tempo from 20 to 300 BPM.", true);
+    return;
+  }
+  $("bpm").value = String(value);
+  $("bpm").dispatchEvent(new Event("change"));
+  idleClock.next = null;
+  renderPatchTempo();
+  setStatus(arpClock() ? `The arpeggiator plays at ${value} BPM.` : `The tempo is ${value} BPM. The arpeggiator is Off, so it isn't sent clock.`);
 }
 
 // Sets the arpeggiator as chosen, as a patch change brings back the patch's own setting.
@@ -3036,6 +3060,7 @@ function setSongBpm(bpm) {
   if (bpm === currentBpm()) return;
   state.bpm = bpm;
   $("bpm").value = bpm;
+  renderPatchTempo();
 }
 
 function sendProgram(program, atTime) {
@@ -3063,6 +3088,15 @@ function followSong() {
     if (Number.isInteger(cue.program)) sendProgram(cue.program, state.nextTime);
     state.nextPulse = 0;
     setStatus(song.off ? `Song: silent from bar ${bar + 1}.` : `Song: pattern ${cue.pattern + 1} from bar ${bar + 1}.`);
+  }
+  // A change made in Song Grid while the song plays: from this bar, where the block has got to.
+  const live = Sync.songLive(song, bar);
+  if (live) {
+    song.off = live.pattern === null;
+    if (!song.off && live.pattern !== state.current) switchTo(live.pattern);
+    song.transpose = live.transpose || 0;
+    state.nextPulse = ((bar - live.bar) * BAR) % lengthPulses();
+    setStatus(song.off ? `Song: silent from bar ${bar + 1}.` : `Song: pattern ${live.pattern + 1} from bar ${bar + 1}.`);
   }
   // Song Grid's mute and solo buttons can silence this grid from any bar.
   song.muted = song.off || Sync.songSilenced(song);
@@ -3592,6 +3626,7 @@ const link = Sync.connect({
     if (state.playing) stop({ fromLink: true });
     state.bpm = bpm;
     $("bpm").value = bpm;
+    renderPatchTempo();
     // Song Grid sends this page its part just before it starts playback.
     song = pendingSong;
     pendingSong = null;
@@ -3611,6 +3646,7 @@ const link = Sync.connect({
   tempo({ bpm, at, pulse }) {
     state.bpm = bpm;
     $("bpm").value = bpm;
+    renderPatchTempo();
     if (!state.playing || !Number.isFinite(pulse)) return;
     state.nextTime = Sync.aligned({
       nextTime: state.nextTime, nextPulse: state.nextPulse, at, pulse, msPerPulse: msPerPulse(), pulsesPerBeat: PPQ,
@@ -3878,7 +3914,9 @@ function bindControls() {
   });
   $("triplets").addEventListener("click", () => setSteps(state.baseResolution, !state.triplets));
   number("bars", setBars);
-  number("bpm", (value) => { state.bpm = currentBpm(); $("bpm").value = state.bpm; announceTempo(); void value; });
+  number("bpm", (value) => { state.bpm = currentBpm(); $("bpm").value = state.bpm; announceTempo(); renderPatchTempo(); void value; });
+  $("patch-bpm").addEventListener("change", setPatchTempo);
+  $("patch-bpm").addEventListener("keydown", (event) => { if (event.key === "Enter") event.target.blur(); });
   number("octave", (value) => { state.lowOctave = value; renderGrid(); });
   number("span", (value) => { state.span = value; renderGrid(); });
   number("channel", (value) => {
